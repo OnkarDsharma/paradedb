@@ -2,7 +2,6 @@
 .claude/
 .cursor/
 CLAUDE.local.md
-CLAUDE.md
 
 # Build artifacts
 target/
