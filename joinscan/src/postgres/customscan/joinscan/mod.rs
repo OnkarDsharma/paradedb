@@ -2692,31 +2692,26 @@ impl JoinScan {
             }
         };
 
-        // The planner can simplify the operator out of the quals, so the query as written counts too.
+        // Need a search predicate (unless enable_custom_scan_without_operator is set). Quietly decline
+        // before checking indexes, join predicates or the join tree, to avoid false-alarm planner warnings.
+        // `applies_to` catches an operator in the query as written that PostgreSQL simplified out of the
+        // quals; the quals check catches one introduced during planning (views, pulled-up subqueries,
+        // inlined SQL functions). A lateral unnest's own filters count too, so it waits for the plan below.
         let searches = crate::gucs::enable_custom_scan_without_operator()
             || uuid_window_field.is_some()
-            || sources
-                .iter()
-                .any(|source| search_operator_relations::applies_to(root, source.heap_rti));
-
-        // All tables in the join must have ParadeDB indexes. Without a search, nothing was asked of JoinScan.
-        // The plan is not built yet, so look for a search in the quals the planner gave each relation.
-        if !datafusion_build::all_have_paradedb_index(&sources) {
-            let quals_search = sources.iter().any(|source| {
-                let rel = *(*root).simple_rel_array.add(source.heap_rti as usize);
-                !rel.is_null()
-                    && PgList::<pg_sys::RestrictInfo>::from_pg((*rel).baserestrictinfo)
-                        .iter_ptr()
-                        .chain(PgList::<pg_sys::RestrictInfo>::from_pg((*rel).joininfo).iter_ptr())
-                        .any(|ri| {
-                            search_operator_relations::contains_search_predicate(
-                                (*ri).clause.cast(),
-                            )
-                        })
+            || sources.iter().any(|source| {
+                search_operator_relations::applies_to(root, source.heap_rti)
+                    || search_operator_relations::quals_contain_search_predicate(
+                        root,
+                        source.heap_rti,
+                    )
             });
-            if !searches && !quals_search {
-                return Err(JoinPathDecline::Quiet);
-            }
+        if !searches && !has_lateral_unnest {
+            return Err(JoinPathDecline::Quiet);
+        }
+
+        // All tables in the join must have ParadeDB indexes.
+        if !datafusion_build::all_have_paradedb_index(&sources) {
             return Err(decline(JoinDeclineReason::fixable(
                 "JoinScan not used: at least one relation lacks a ParadeDB index",
             )));
@@ -2742,8 +2737,7 @@ impl JoinScan {
             datafusion_build::extract_join_tree_from_parse(root, &sources, path_info)
                 .map_err(|e| decline(e.into()))?;
 
-        // Need at least one search predicate in the plan (unless enable_custom_scan_without_operator is set).
-        // Quietly decline before validating clauses or join shapes to avoid false-alarm planner warnings.
+        // A lateral unnest without a search operator still needs a search predicate in the plan.
         if !searches && !plan.has_search_predicate() {
             return Err(JoinPathDecline::Quiet);
         }

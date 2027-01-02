@@ -443,6 +443,13 @@ SELECT p.id, t.name FROM jod_products p JOIN "Jod Plain" t ON t.id = p.supplier_
 ----+------
 (0 rows)
 
+-- Nor is a join predicate on a non-columnar field when every table has a ParadeDB index.
+SELECT p.id, s.name FROM jod_products p
+JOIN jod_suppliers s ON p.supplier_id = s.id AND p.name <> s.name WHERE p.id = 1;
+ id | name 
+----+------
+(0 rows)
+
 RESET paradedb.planner_warnings;
 -- A search inside a view is only in the planner's quals, and it still warns.
 CREATE VIEW jod_wireless AS SELECT * FROM jod_products WHERE description ||| 'wireless';

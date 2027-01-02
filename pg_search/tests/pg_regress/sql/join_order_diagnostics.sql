@@ -135,6 +135,9 @@ ORDER BY t.name LIMIT 5;
 -- Without a search operator, a table without a ParadeDB index is not a reason to warn (#8270).
 SET paradedb.planner_warnings = 'error';
 SELECT p.id, t.name FROM jod_products p JOIN "Jod Plain" t ON t.id = p.supplier_id WHERE p.id = 1;
+-- Nor is a join predicate on a non-columnar field when every table has a ParadeDB index.
+SELECT p.id, s.name FROM jod_products p
+JOIN jod_suppliers s ON p.supplier_id = s.id AND p.name <> s.name WHERE p.id = 1;
 RESET paradedb.planner_warnings;
 
 -- A search inside a view is only in the planner's quals, and it still warns.

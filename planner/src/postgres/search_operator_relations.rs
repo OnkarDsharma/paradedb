@@ -145,6 +145,22 @@ pub unsafe fn contains_search_predicate(node: *mut pg_sys::Node) -> bool {
     })
 }
 
+/// Whether the quals the planner gave the relation scanned as `rti` contain a search predicate.
+pub unsafe fn quals_contain_search_predicate(
+    root: *mut pg_sys::PlannerInfo,
+    rti: pg_sys::Index,
+) -> bool {
+    if rti == 0 || rti as i32 >= (*root).simple_rel_array_size {
+        return false;
+    }
+    let rel = *(*root).simple_rel_array.add(rti as usize);
+    !rel.is_null()
+        && PgList::<pg_sys::RestrictInfo>::from_pg((*rel).baserestrictinfo)
+            .iter_ptr()
+            .chain(PgList::<pg_sys::RestrictInfo>::from_pg((*rel).joininfo).iter_ptr())
+            .any(|ri| contains_search_predicate((*ri).clause.cast()))
+}
+
 /// The alias a range table entry goes by in the query.
 pub fn rte_alias(rte: &pg_sys::RangeTblEntry) -> String {
     String::from_utf8_lossy(rte_alias_bytes(rte)).into_owned()
